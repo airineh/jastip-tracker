@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Jastip Invoice Tracker</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/theme.bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body { background-color: #f8f9fa; font-family: 'Segoe UI', sans-serif; }
+        .card { border: none; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }
+        .status-badge { font-size: 0.95rem; padding: 8px 16px; border-radius: 20px; fw-bold; }
+        .loading-spinner { display: none; text-align: center; margin: 40px 0; }
+    </style>
+</head>
+<body>
+
+<div class="container py-5">
+    <div class="row justify-content-center">
+        <div class="col-md-7">
+            
+            <!-- Logo / Brand -->
+            <div class="text-center mb-4">
+                <h2 class="fw-bold text-primary"><i class="fa-solid fa-receipt me-2"></i>Jastip Invoice Status</h2>
+                <p class="text-muted">Status pesanan real-time jastip kamu</p>
+            </div>
+
+            <!-- Loading Spinner -->
+            <div id="loading" class="loading-spinner">
+                <div class="spinner-border text-primary" role="status"></div>
+                <p class="mt-2 text-muted">Sedang mengambil data invoice terbaru...</p>
+            </div>
+
+            <!-- Tampilan Invoice -->
+            <div id="invoiceCard" style="display: none;" class="card p-4">
+                <div class="d-flex justify-content-between align-items-center border-bottom pb-3 mb-3">
+                    <div>
+                        <h4 class="mb-0 fw-bold text-dark" id="txtInvoice">INV-XXXX</h4>
+                        <small class="text-muted" id="txtDate">Tanggal: --</small>
+                    </div>
+                    <span class="badge status-badge" id="txtStatus">Status</span>
+                </div>
+
+                <div class="mb-4">
+                    <h6 class="text-muted mb-1"><i class="fa-solid fa-user me-2"></i>Nama Penerima:</h6>
+                    <p class="fw-semibold fs-5 text-secondary" id="txtCustomer">Nama Pelanggan</p>
+                </div>
+
+                <div class="mb-4">
+                    <h6 class="text-muted mb-2"><i class="fa-solid fa-box-open me-2"></i>Detail Barang Jastip:</h6>
+                    <div class="p-3 bg-light rounded border" id="txtItems" style="white-space: pre-line; line-height: 1.6;">
+                        <!-- Daftar barang otomatis muncul di sini -->
+                    </div>
+                </div>
+
+                <!-- Total -->
+                <div class="d-flex justify-content-between align-items-center bg-primary text-white p-3 rounded">
+                    <span class="fw-medium">Total Tagihan:</span>
+                    <h4 class="fw-bold mb-0" id="txtTotal">Rp 0</h4>
+                </div>
+            </div>
+
+            <!-- Jika Error / Link Salah -->
+            <div id="errorCard" style="display: none;" class="alert alert-danger text-center p-4 card" role="alert">
+                <i class="fa-solid fa-circle-exclamation fa-2x mb-2 text-danger"></i>
+                <h5 class="fw-bold">Invoice Tidak Ditemukan</h5>
+                <p class="mb-0 text-muted">Maaf, link invoice salah atau tidak terdaftar di sistem kami. Hubungi admin jastip ya!</p>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+<script>
+    // ⚠️ GANTI PENGATURAN DI SINI ⚠️
+    const SHEET_ID = '1Lh6yIDgwh_4kzPmuGSeEeEdAg5zyeuHvEhvQF9ptEIQ'; 
+    const SHEET_NAME = 'Sheet1'; // Ganti kalau nama tab di Google Sheets-mu berbeda
+
+    // Fungsi otomatis saat web dibuka
+    window.onload = function() {
+        // Ambil kode invoice dari URL (misal: ?inv=INV-2026-001)
+        const urlParams = new URLSearchParams(window.location.search);
+        const invoiceId = urlParams.get('inv');
+
+        if (!invoiceId) {
+            showError();
+            return;
+        }
+
+        fetchDataFromSheets(invoiceId.trim());
+    };
+
+    function fetchDataFromSheets(invoiceId) {
+        document.getElementById('loading').style.display = 'block';
+        
+        // Memakai format ssv.xyz atau gviz untuk baca data sheets tanpa API Key ribet
+        const tsvUrl = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json&sheet=${SHEET_NAME}`;
+
+        fetch(tsvUrl)
+            .then(response => response.text())
+            .then(data => {
+                document.getElementById('loading').style.display = 'none';
+                
+                // Bersihkan teks response agar menjadi JSON murni
+                const jsonData = JSON.parse(data.substr(47).slice(0, -2));
+                const rows = jsonData.table.rows;
+                const cols = jsonData.table.cols.map(c => c.label.toLowerCase());
+
+                // Cari baris yang cocok dengan nomor invoice
+                let foundData = null;
+                for (let r of rows) {
+                    let rowData = {};
+                    r.c.forEach((cell, i) => {
+                        if(cols[i]) {
+                            rowData[cols[i]] = cell ? cell.v : '';
+                        }
+                    });
+                    
+                    if (rowData.invoice && rowData.invoice.toString().trim() === invoiceId) {
+                        foundData = rowData;
+                        break;
+                    }
+                }
+
+                if (foundData) {
+                    renderInvoice(invoiceId, foundData);
+                } else {
+                    showError();
+                }
+            })
+            .catch(err => {
+                console.error(err);
+                document.getElementById('loading').style.display = 'none';
+                showError();
+            });
+    }
+
+    function renderInvoice(id, data) {
+        document.getElementById('txtInvoice').innerText = id;
+        document.getElementById('txtCustomer').innerText = data.customer || '-';
+        document.getElementById('txtDate').innerText = "Tanggal: " + (data.date || '-');
+        document.getElementById('txtItems').innerText = data.items || '-';
+        document.getElementById('txtTotal').innerText = data.total || 'Rp 0';
+        
+        // Pengaturan Warna Badge Status Otomatis
+        const statusBadge = document.getElementById('txtStatus');
+        const statusText = data.status ? data.status.toLowerCase() : '';
+        statusBadge.innerText = data.status || 'Pending';
+        
+        if (statusText.includes('beli') || statusText.includes('purchase')) {
+            statusBadge.className = "badge status-badge bg-warning text-dark";
+        } else if (statusText.includes('kirim') || statusText.includes('ship')) {
+            statusBadge.className = "badge status-badge bg-info text-white";
+        } else if (statusText.includes('sampai') || statusText.includes('ready') || statusText.includes('arrived')) {
+            statusBadge.className = "badge status-badge bg-success text-white";
+        } else {
+            statusBadge.className = "badge status-badge bg-secondary text-white";
+        }
+
+        document.getElementById('invoiceCard').style.display = 'block';
+    }
+
+    function showError() {
+        document.getElementById('errorCard').style.display = 'block';
+    }
+</script>
+</body>
+</html>
